@@ -1,141 +1,123 @@
-import pandas as pd
 import numpy as np
-from dash import Dash, dcc, html, Input, Output
+import pandas as pd
 import plotly.express as px
-import plotly.graph_objects as go
-import dash_bootstrap_components as dbc
+import streamlit as st
 
-# Load Cleaned Data
-df = pd.read_csv('dashboard_data.csv')
-df['Timestamp'] = pd.to_datetime(df['Timestamp'], errors='coerce')
-df['Month'] = df['Timestamp'].dt.strftime('%Y-%m')
-
-# Initialize App
-app = Dash(__name__, external_stylesheets=[dbc.themes.FLATLY])
-app.title = "Smart Logistics Dashboard"
-server = app.server
-
-# Sidebar Control Panel
-controls = dbc.Card([
-    html.H4("Filters Panel", className="card-title text-primary"),
-    html.Hr(),
-    html.Div([
-        dbc.Label("Select Asset ID"),
-        dcc.Dropdown(
-            id='asset-filter',
-            options=[{'label': 'All Assets', 'value': 'ALL'}] + [{'label': i, 'value': i} for i in sorted(df['Asset_ID'].unique())],
-            value='ALL',
-            clearable=False
-        ),
-    ], className="mb-3"),
-    html.Div([
-        dbc.Label("Select Shipment Status"),
-        dcc.Dropdown(
-            id='status-filter',
-            options=[{'label': 'All Statuses', 'value': 'ALL'}] + [{'label': i, 'value': i} for i in sorted(df['Shipment_Status'].unique())],
-            value='ALL',
-            clearable=False
-        ),
-    ], className="mb-3"),
-    html.Div([
-        dbc.Label("Select Traffic Status"),
-        dcc.Dropdown(
-            id='traffic-filter',
-            options=[{'label': 'All Conditions', 'value': 'ALL'}] + [{'label': i, 'value': i} for i in sorted(df['Traffic_Status'].unique())],
-            value='ALL',
-            clearable=False
-        ),
-    ], className="mb-3"),
-], body=True, style={"backgroundColor": "#f8f9fa"})
-
-# App Layout
-app.layout = dbc.Container([
-    dbc.Row([
-        dbc.Col(html.H1("Smart Logistics Real-Time Analytics Dashboard", className="text-center text-light bg-primary p-3 rounded mb-4"), width=12)
-    ]),
-    
-    dbc.Row([
-        # Controls Column
-        dbc.Col([controls], md=3),
-        
-        # Key KPIs & Visualization Column
-        dbc.Col([
-            dbc.Row([
-                dbc.Col(dbc.Card([dbc.CardBody([html.H5("Total Shipments", className="card-subtitle text-muted"), html.H2(id="kpi-total", className="text-primary")])]), md=3),
-                dbc.Col(dbc.Card([dbc.CardBody([html.H5("Delayed Count", className="card-subtitle text-muted"), html.H2(id="kpi-delays", className="text-danger")])]), md=3),
-                dbc.Col(dbc.Card([dbc.CardBody([html.H5("Delay Rate", className="card-subtitle text-muted"), html.H2(id="kpi-rate", className="text-warning")])]), md=3),
-                dbc.Col(dbc.Card([dbc.CardBody([html.H5("Avg Waiting Time", className="card-subtitle text-muted"), html.H2(id="kpi-wait", className="text-info")])]), md=3)
-            ], className="mb-4"),
-            
-            dbc.Row([
-                dbc.Col(dcc.Graph(id='delay-reasons-plot'), md=6),
-                dbc.Col(dcc.Graph(id='asset-util-plot'), md=6)
-            ], className="mb-4"),
-            
-            dbc.Row([
-                dbc.Col(dcc.Graph(id='inventory-demand-plot'), md=12)
-            ])
-        ], md=9)
-    ])
-], fluid=True)
-
-# Callbacks for Interactivity
-@app.callback(
-    [Output('kpi-total', 'children'),
-     Output('kpi-delays', 'children'),
-     Output('kpi-rate', 'children'),
-     Output('kpi-wait', 'children'),
-     Output('delay-reasons-plot', 'figure'),
-     Output('asset-util-plot', 'figure'),
-     Output('inventory-demand-plot', 'figure')],
-    [Input('asset-filter', 'value'),
-     Input('status-filter', 'value'),
-     Input('traffic-filter', 'value')]
+st.set_page_config(
+    page_title="Decision-Making Under Disruption",
+    layout="wide",
 )
-def update_dashboard(selected_asset, selected_status, selected_traffic):
-    filtered_df = df.copy()
-    
-    if selected_asset != 'ALL':
-        filtered_df = filtered_df[filtered_df['Asset_ID'] == selected_asset]
-    if selected_status != 'ALL':
-        filtered_df = filtered_df[filtered_df['Shipment_Status'] == selected_status]
-    if selected_traffic != 'ALL':
-        filtered_df = filtered_df[filtered_df['Traffic_Status'] == selected_traffic]
-        
-    # Calculate KPIs
-    total_shipments = len(filtered_df)
-    delayed_shipments = filtered_df['Logistics_Delay'].sum()
-    delay_rate = f"{(delayed_shipments / total_shipments * 100):.1f}%" if total_shipments > 0 else "0.0%"
-    avg_wait = f"{filtered_df['Waiting_Time'].mean():.1f} min" if total_shipments > 0 else "0.0 min"
-    
-    # Figures
-    reason_df = filtered_df[filtered_df['Logistics_Delay_Reason'] != 'Unknown']
-    fig_reasons = px.histogram(
-        reason_df, 
-        x='Logistics_Delay_Reason', 
-        title='Delay Causes Analysis',
-        color='Logistics_Delay_Reason', 
-        template='plotly_white'
-    )
-    
-    fig_util = px.box(
-        filtered_df, 
-        y='Asset_Utilization', 
-        title='Asset Utilization Profile',
-        template='plotly_white'
-    )
-    
-    fig_scatter = px.scatter(
-        filtered_df, 
-        x='Inventory_Level', 
-        y='Demand_Forecast', 
-        color='Shipment_Status',
-        size='Waiting_Time', 
-        title='Inventory Level vs Demand Forecast',
-        template='plotly_white'
-    )
-    
-    return total_shipments, delayed_shipments, delay_rate, avg_wait, fig_reasons, fig_util, fig_scatter
 
-if __name__ == '__main__':
-    app.run_server(host='0.0.0.0', port=7860)
+# Clean warm/neutral palette (avoids navy and green)
+COLOR_MAP = {
+    "Delayed": "#c2410c",
+    "Delivered": "#2563eb",
+    "In Transit": "#d97706",
+    "Weather": "#0284c7",
+    "Traffic": "#dc2626",
+    "Mechanical Failure": "#7c3aed",
+    "Unknown": "#64748b",
+}
+
+
+@st.cache_data
+def load_data(file_path: str = "smart_logistics_dataset.csv") -> pd.DataFrame:
+    df = pd.read_csv(file_path)
+    df["Timestamp"] = pd.to_datetime(df["Timestamp"], errors="coerce")
+    df["Logistics_Delay_Reason"] = df["Logistics_Delay_Reason"].fillna("Unknown")
+    return df
+
+
+try:
+    df = load_data("smart_logistics_dataset.csv")
+except FileNotFoundError:
+    st.error("Could not find `smart_logistics_dataset.csv` in the repository root.")
+    st.stop()
+
+st.title("Decision-Making Under Disruption: Operational Mechanisms for Systemic Optimization")
+st.caption("Interactive analysis of temporal, environmental, and behavioral disruptions alongside inventory and asset utilization levers.")
+
+# Filters in the main workspace for a clean layout
+f1, f2, f3 = st.columns(3)
+with f1:
+    asset_options = ["ALL"] + sorted(df["Asset_ID"].dropna().unique().tolist())
+    selected_asset = st.selectbox("Select Asset ID", asset_options, index=0)
+with f2:
+    status_options = ["ALL"] + sorted(df["Shipment_Status"].dropna().unique().tolist())
+    selected_status = st.selectbox("Select Shipment Status", status_options, index=0)
+with f3:
+    traffic_options = ["ALL"] + sorted(df["Traffic_Status"].dropna().unique().tolist())
+    selected_traffic = st.selectbox("Select Traffic Status", traffic_options, index=0)
+
+filtered_df = df.copy()
+if selected_asset != "ALL":
+    filtered_df = filtered_df[filtered_df["Asset_ID"] == selected_asset]
+if selected_status != "ALL":
+    filtered_df = filtered_df[filtered_df["Shipment_Status"] == selected_status]
+if selected_traffic != "ALL":
+    filtered_df = filtered_df[filtered_df["Traffic_Status"] == selected_traffic]
+
+total_shipments = len(filtered_df)
+delayed_shipments = int(filtered_df["Logistics_Delay"].sum()) if total_shipments > 0 else 0
+delay_rate = f"{(delayed_shipments / total_shipments * 100):.1f}%" if total_shipments > 0 else "0.0%"
+avg_wait = f"{filtered_df['Waiting_Time'].mean():.1f} min" if total_shipments > 0 else "0.0 min"
+
+k1, k2, k3, k4 = st.columns(4)
+k1.metric("Total Shipments", f"{total_shipments:,}")
+k2.metric("Delayed Count", f"{delayed_shipments:,}")
+k3.metric("Delay Rate", delay_rate)
+k4.metric("Avg Waiting Time", avg_wait)
+
+if total_shipments == 0:
+    st.warning("No records match the selected filter combination.")
+    st.stop()
+
+c1, c2 = st.columns(2)
+
+with c1:
+    reason_df = filtered_df[filtered_df["Logistics_Delay_Reason"] != "Unknown"]
+    if len(reason_df) > 0:
+        reason_counts = (
+            reason_df["Logistics_Delay_Reason"]
+            .value_counts()
+            .reset_index(name="Count")
+            .rename(columns={"index": "Logistics_Delay_Reason"})
+        )
+        fig_reasons = px.bar(
+            reason_counts,
+            x="Logistics_Delay_Reason",
+            y="Count",
+            color="Logistics_Delay_Reason",
+            color_discrete_map=COLOR_MAP,
+            title="Delay Causes Analysis",
+            template="plotly_white",
+        )
+        fig_reasons.update_layout(showlegend=False, margin=dict(l=20, r=20, t=45, b=20))
+    else:
+        fig_reasons = px.bar(title="Delay Causes Analysis (No known delay reasons in filter)", template="plotly_white")
+    st.plotly_chart(fig_reasons, use_container_width=True)
+
+with c2:
+    fig_util = px.box(
+        filtered_df,
+        y="Asset_Utilization",
+        color_discrete_sequence=["#d97706"],
+        title="Asset Utilization Profile",
+        template="plotly_white",
+    )
+    fig_util.update_layout(margin=dict(l=20, r=20, t=45, b=20))
+    st.plotly_chart(fig_util, use_container_width=True)
+
+fig_scatter = px.scatter(
+    filtered_df,
+    x="Inventory_Level",
+    y="Demand_Forecast",
+    color="Shipment_Status",
+    color_discrete_map=COLOR_MAP,
+    size="Waiting_Time",
+    hover_data=["Asset_ID", "Traffic_Status", "Logistics_Delay_Reason", "Asset_Utilization"],
+    title="Inventory Level vs Demand Forecast",
+    template="plotly_white",
+)
+fig_scatter.update_layout(margin=dict(l=20, r=20, t=45, b=20))
+st.plotly_chart(fig_scatter, use_container_width=True)
